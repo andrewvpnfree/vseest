@@ -1,32 +1,41 @@
-name: Auto Run Key Bot
+name: Update VPN Keys
 
 on:
   schedule:
     - cron: '0 */5 * * *'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  run-bot:
+  update-sub:
     runs-on: ubuntu-latest
+
     steps:
-      - name: Проверка репозитория
+      - name: Клонирование репозитория
         uses: actions/checkout@v4
 
-      - name: Настройка Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: '3.10'
-
-      - name: Установка библиотек
-        run: pip install requests
-
-      - name: Запуск скрипта бота
-        run: python bot.py
-
-      - name: Сохранение обновленных ключей в репозиторий
+      - name: Скачивание, декодирование и очистка ключей
         run: |
-          git config --global user.name "github-actions[bot]"
-          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add extracted_keys.txt
-          git diff-index --quiet HEAD || git commit -m "Авто-обновление конфигураций [GitHub Action]"
-          git push
+          # Скачиваем подписку
+          curl -s -L -A "v2rayNG/1.8.5" "https://pozor.bond/sub/unlisted-vpn-free?clckid=20a5a6f3" -o raw_sub.txt
+          
+          # Декодируем из Base64 во временный файл (если текст уже открытый — просто копируем)
+          base64 -d raw_sub.txt > decoded.txt 2>/dev/null || cp raw_sub.txt decoded.txt
+          
+          # Удаляем строки, начинающиеся с # (включая пробелы перед #), а также пустые строки
+          grep -vE '^\s*#|^\s*$' decoded.txt > keys.txt || true
+          
+          # Кодируем очищенный список обратно в Base64 для клиентов (без переносов строк)
+          base64 -w 0 keys.txt > sub_base64.txt
+          
+          # Удаляем временные файлы
+          rm -f raw_sub.txt decoded.txt
+
+      - name: Сохранение изменений в репозиторий
+        run: |
+          git config --local user.email "github-actions[bot]@https://github.com"
+          git config --local user.name "github-actions[bot]"
+          git add sub_base64.txt keys.txt
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Auto-update clean keys: $(date +'%Y-%m-%d %H:%M:%S')" && git push)
